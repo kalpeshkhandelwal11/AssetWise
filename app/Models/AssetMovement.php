@@ -152,14 +152,24 @@ class AssetMovement extends Model
      *
      * @param int[] $ids
      */
-    protected function companyVisibilityConstraint(\Illuminate\Database\Eloquent\Builder $builder, array $ids): void
+    protected function companyVisibilityConstraint(\Illuminate\Database\Eloquent\Builder $builder, ?array $ids): void
     {
         $table = $this->getTable();
+        $locationIds = \App\Support\CompanyVisibility::locationIds();
 
+        // Visible when the asset is, or when the move itself touches the actor's side: one of
+        // their companies (both sides of an ICT) and, if location-restricted, one of their
+        // locations (the receiving plaza sees an inbound transfer before it arrives).
         $builder->where(fn ($q) => $q
             ->whereHas('asset', fn ($aq) => $aq->withTrashed())
-            ->orWhereIn("$table.from_company_id", $ids)
-            ->orWhereIn("$table.to_company_id", $ids));
+            ->orWhere(function ($m) use ($table, $ids, $locationIds) {
+                if ($ids !== null) {
+                    $m->where(fn ($w) => $w->whereIn("$table.from_company_id", $ids)->orWhereIn("$table.to_company_id", $ids));
+                }
+                if ($locationIds !== null) {
+                    $m->where(fn ($w) => $w->whereIn("$table.from_location_id", $locationIds)->orWhereIn("$table.to_location_id", $locationIds));
+                }
+            }));
     }
 
     public function asset(): BelongsTo

@@ -117,6 +117,13 @@
             @endforeach
         </select>
 
+        <select name="location_id" class="text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 focus:ring-indigo-500">
+            <option value="">All Locations</option>
+            @foreach($locations as $location)
+                <option value="{{ $location->id }}" @selected(request('location_id') == $location->id)>{{ $location->name }}</option>
+            @endforeach
+        </select>
+
         <select name="sort" class="text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 focus:ring-indigo-500">
             <option value="updated"  @selected($sort === 'updated')>Last updated</option>
             <option value="name"     @selected($sort === 'name')>Name (A–Z)</option>

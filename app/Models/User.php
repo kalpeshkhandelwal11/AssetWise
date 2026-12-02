@@ -34,6 +34,7 @@ class User extends Authenticatable
         'branch_id',
         'designation_id',
         'all_companies',
+        'all_locations',
     ];
 
     protected $hidden = [
@@ -50,6 +51,7 @@ class User extends Authenticatable
             'must_change_password' => 'boolean',
             'is_active'            => 'boolean',
             'all_companies'        => 'boolean',
+            'all_locations'        => 'boolean',
             'password_changed_at'  => 'datetime',
             'last_login_at'        => 'datetime',
         ];
@@ -135,6 +137,36 @@ class User extends Authenticatable
     public function forgetVisibleCompanies(): void
     {
         $this->visibleCompanyIdsCache = false;
+        $this->visibleLocationIdsCache = false;
+    }
+
+    /** Toll plazas / sites whose assets this user may see (ignored when all_locations). */
+    public function locations(): BelongsToMany
+    {
+        return $this->belongsToMany(Location::class)->withTimestamps();
+    }
+
+    /** @var int[]|null|false false = not yet computed this request */
+    private array|null|false $visibleLocationIdsCache = false;
+
+    /**
+     * Location ids this user may see, or null when unrestricted. Layered on top of company
+     * access: a restricted user must pass both. Cached like visibleCompanyIds().
+     *
+     * @return int[]|null
+     */
+    public function visibleLocationIds(): ?array
+    {
+        if ($this->visibleLocationIdsCache !== false) {
+            return $this->visibleLocationIdsCache;
+        }
+
+        if ($this->all_locations ?? true) {
+            return $this->visibleLocationIdsCache = null;
+        }
+
+        return $this->visibleLocationIdsCache = $this->locations()->pluck('locations.id')
+            ->map(fn ($id) => (int) $id)->all();
     }
 
     public function createdAssets(): HasMany

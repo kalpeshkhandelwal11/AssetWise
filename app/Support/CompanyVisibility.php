@@ -62,9 +62,28 @@ final class CompanyVisibility
         return self::actor()?->visibleCompanyIds();
     }
 
+    /**
+     * Location (toll plaza / site) ids the actor may see, or null when unrestricted. Applied
+     * in addition to ids(): a location-restricted user sees only assets AT those locations.
+     *
+     * @return int[]|null
+     */
+    public static function locationIds(): ?array
+    {
+        return self::actor()?->visibleLocationIds();
+    }
+
+    /** True when the actor is narrowed by company OR by location. */
     public static function isRestricted(): bool
     {
-        return self::ids() !== null;
+        return self::ids() !== null || self::locationIds() !== null;
+    }
+
+    public static function canSeeLocation(?int $locationId): bool
+    {
+        $ids = self::locationIds();
+
+        return $ids === null || ($locationId !== null && in_array($locationId, $ids, true));
     }
 
     public static function canSee(?int $companyId): bool

@@ -39,7 +39,7 @@ class HandoverController extends Controller
         $visible = CompanyVisibility::ids();
 
         $data = $request->validate([
-            'location_id'   => 'required|exists:locations,id',
+            'location_id'   => array_values(array_filter(['required', 'exists:locations,id', CompanyVisibility::locationIds() === null ? null : Rule::in(CompanyVisibility::locationIds())])),
             'company_id'    => array_values(array_filter(['required', 'exists:companies,id', $visible === null ? null : Rule::in($visible)])),
             'handover_date' => 'required|date',
             'document_no'   => 'nullable|string|max:255',
@@ -158,6 +158,6 @@ class HandoverController extends Controller
 
     private function assertVisible(PlazaHandover $handover): void
     {
-        abort_unless(CompanyVisibility::canSee($handover->company_id), 404);
+        abort_unless(CompanyVisibility::canSee($handover->company_id) && CompanyVisibility::canSeeLocation($handover->location_id), 404);
     }
 }

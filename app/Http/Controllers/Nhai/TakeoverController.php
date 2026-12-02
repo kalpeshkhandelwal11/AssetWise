@@ -222,7 +222,7 @@ class TakeoverController extends Controller
 
         $data = $request->validate([
             'kind'            => [$takeover ? 'prohibited' : 'required', Rule::in(array_keys(PlazaTakeover::KINDS))],
-            'location_id'     => 'required|exists:locations,id',
+            'location_id'     => array_values(array_filter(['required', 'exists:locations,id', CompanyVisibility::locationIds() === null ? null : Rule::in(CompanyVisibility::locationIds())])),
             'from_company_id' => 'required|exists:companies,id',
             'company_id'      => array_values(array_filter(['required', 'exists:companies,id', $visible === null ? null : Rule::in($visible)])),
             'custodian_id'    => 'nullable|exists:employees,id',
@@ -262,6 +262,6 @@ class TakeoverController extends Controller
 
     private function assertVisible(PlazaTakeover $takeover): void
     {
-        abort_unless(CompanyVisibility::canSee($takeover->company_id), 404);
+        abort_unless(CompanyVisibility::canSee($takeover->company_id) && CompanyVisibility::canSeeLocation($takeover->location_id), 404);
     }
 }

@@ -252,6 +252,7 @@
         @endcan
         @can('workflow.manage')
         <x-sidebar-link child :href="route('admin.workflows.index')" :active="$isActive('admin.workflows')">Workflow Config</x-sidebar-link>
+        <x-sidebar-link child :href="route('admin.settings.approval-notifications.edit')" :active="$isActive('admin.settings.approval-notifications')">Approval Notifications</x-sidebar-link>
         @endcan
         @can('activity_log.view')
         <x-sidebar-link child :href="route('admin.activity-log.index')" :active="$isActive('admin.activity-log')">Activity Log</x-sidebar-link>

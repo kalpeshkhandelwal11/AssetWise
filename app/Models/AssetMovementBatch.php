@@ -21,11 +21,21 @@ class AssetMovementBatch extends Model
     {
         // Company isolation — visible when any member movement is (see AssetMovement).
         static::addGlobalScope('company_visibility', function (\Illuminate\Database\Eloquent\Builder $builder) {
-            $ids = \App\Support\CompanyVisibility::ids();
-
-            if ($ids !== null) {
-                $builder->where(fn ($q) => $q->whereHas('movements')->orWhereIn('to_company_id', $ids));
+            if (! \App\Support\CompanyVisibility::isRestricted()) {
+                return;
             }
+
+            $ids = \App\Support\CompanyVisibility::ids();
+            $locationIds = \App\Support\CompanyVisibility::locationIds();
+
+            $builder->where(fn ($q) => $q->whereHas('movements')->orWhere(function ($t) use ($ids, $locationIds) {
+                if ($ids !== null) {
+                    $t->whereIn('to_company_id', $ids);
+                }
+                if ($locationIds !== null) {
+                    $t->whereIn('to_location_id', $locationIds);
+                }
+            }));
         });
     }
 

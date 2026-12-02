@@ -131,6 +131,96 @@
                 <x-input-error :messages="$errors->get('companies.*')" class="mt-1" />
             </div>
 
+            {{-- Location access (toll plaza / site isolation), on top of company access --}}
+            @php
+                $locAccess = old('location_access', ($user->exists ? $user->all_locations : true) ? 'all' : 'selected');
+                $pickedLocations = array_map('intval', old('locations', $userLocationIds));
+            @endphp
+            <div class="pt-2 border-t border-gray-100 dark:border-gray-700" x-data="{ access: @js($locAccess), q: '' }">
+                <x-input-label value="Location / toll plaza access *" />
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">With selected locations, the user sees only the assets at those sites, plus their movements, maintenance, audits, reports and approvals. Inbound transfers to their sites are visible before they arrive.</p>
+                <div class="mt-2 flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-300">
+                    <label class="flex items-center gap-2">
+                        <input type="radio" name="location_access" value="all" x-model="access"
+                               class="border-gray-300 dark:border-gray-700 text-indigo-600 focus:ring-indigo-500">
+                        All locations
+                    </label>
+                    <label class="flex items-center gap-2">
+                        <input type="radio" name="location_access" value="selected" x-model="access"
+                               class="border-gray-300 dark:border-gray-700 text-indigo-600 focus:ring-indigo-500">
+                        Selected locations
+                    </label>
+                </div>
+                <div x-show="access === 'selected'" x-cloak class="mt-2">
+                    <input type="text" x-model="q" placeholder="Filter locations…"
+                           class="mb-2 w-full text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 focus:ring-indigo-500">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+                        @foreach($locations as $location)
+                            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+                                   x-show="q === '' || @js(strtolower($location->name.' '.$location->code)).includes(q.toLowerCase())">
+                                <input type="checkbox" name="locations[]" value="{{ $location->id }}"
+                                       class="rounded border-gray-300 dark:border-gray-700 text-indigo-600 focus:ring-indigo-500"
+                                       @checked(in_array($location->id, $pickedLocations, true))>
+                                {{ $location->name }}
+                                <span class="text-xs text-gray-400">({{ $location->code }}){{ $location->is_toll_plaza ? ' · Toll plaza' : '' }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </div>
+                <x-input-error :messages="$errors->get('location_access')" class="mt-1" />
+                <x-input-error :messages="$errors->get('locations')" class="mt-1" />
+                <x-input-error :messages="$errors->get('locations.*')" class="mt-1" />
+            </div>
+
+            {{-- Employee record (custodian). Replaces the old standalone Add Employee screen. --}}
+            @php
+                $linked = $employee?->exists;
+                $isEmployee = (bool) old('is_employee', $linked);
+            @endphp
+            <div class="pt-2 border-t border-gray-100 dark:border-gray-700" x-data="{ emp: @js($isEmployee) }">
+                <label class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <input type="checkbox" name="is_employee" value="1" x-model="emp"
+                           class="rounded border-gray-300 dark:border-gray-700 text-indigo-600 focus:ring-indigo-500"
+                           @if($linked) checked onclick="return false" @endif>
+                    This user is also an employee (can hold assets as a custodian)
+                </label>
+                <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 ml-6">
+                    @if($linked)
+                        Linked to employee {{ $employee->employee_code }}. Name, email, department, branch and designation are kept in sync from this user.
+                    @else
+                        Name, email, department, branch and designation are copied from this user. If the Employee ID belongs to an existing employee who has no login yet, that employee is linked to this user instead of creating a new one.
+                    @endif
+                </p>
+                <div x-show="emp" x-cloak class="mt-3 ml-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <x-input-label for="employee_code" value="Employee ID *" />
+                        <x-text-input id="employee_code" name="employee_code" class="mt-1 block w-full" :value="old('employee_code', $employee?->employee_code)" x-bind:required="emp" />
+                        <x-input-error :messages="$errors->get('employee_code')" class="mt-1" />
+                    </div>
+                    <div>
+                        <x-input-label for="employee_company_id" value="Employer company *" />
+                        <select id="employee_company_id" name="employee_company_id" x-bind:required="emp"
+                                class="mt-1 block w-full text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 focus:ring-indigo-500">
+                            <option value="">— Select —</option>
+                            @foreach($companies as $company)
+                                <option value="{{ $company->id }}" @selected(old('employee_company_id', $employee?->company_id) == $company->id)>{{ $company->name }}</option>
+                            @endforeach
+                        </select>
+                        <x-input-error :messages="$errors->get('employee_company_id')" class="mt-1" />
+                    </div>
+                    <div>
+                        <x-input-label for="employee_phone" value="Phone *" />
+                        <x-text-input id="employee_phone" name="employee_phone" class="mt-1 block w-full" :value="old('employee_phone', $employee?->phone)" x-bind:required="emp" />
+                        <x-input-error :messages="$errors->get('employee_phone')" class="mt-1" />
+                    </div>
+                    <div>
+                        <x-input-label for="date_of_joining" value="Date of joining" />
+                        <x-text-input id="date_of_joining" name="date_of_joining" type="date" class="mt-1 block w-full" :value="old('date_of_joining', $employee?->date_of_joining?->format('Y-m-d'))" />
+                        <x-input-error :messages="$errors->get('date_of_joining')" class="mt-1" />
+                    </div>
+                </div>
+            </div>
+
             {{-- Flags --}}
             <div class="flex items-center gap-6 pt-2 border-t border-gray-100 dark:border-gray-700">
                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">

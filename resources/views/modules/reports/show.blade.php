@@ -312,6 +312,16 @@
                        class="text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 focus:ring-indigo-500">
                 @break
         @endswitch
+
+        {{-- Every report filters by location. Asset-based reports match the asset's current
+             location; Movement / Inter-Company match either end of the move; Audit Campaign
+             matches the location the asset was expected at. --}}
+        <select name="location_id" class="text-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 focus:ring-indigo-500">
+            <option value="">All Locations</option>
+            @foreach($locations as $location)
+                <option value="{{ $location->id }}" @selected(($filters['location_id'] ?? null) == $location->id)>{{ $location->name }}</option>
+            @endforeach
+        </select>
     </x-filter-bar>
 
     @include("modules.reports.types.{$type}", ['rows' => $rows])

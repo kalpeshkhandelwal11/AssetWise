@@ -303,6 +303,28 @@ class Asset extends Model
         return $this->status?->code === 'DRAFT';
     }
 
+    /**
+     * The reject action of the asset's most recent creation request, when that request was
+     * rejected (null if never submitted, still pending, approved, or resubmitted since).
+     */
+    public function latestCreationRejection(): ?ApprovalAction
+    {
+        $latest = $this->approvalRequests()
+            ->whereHas('workflow', fn ($q) => $q->where('module', 'asset_creation'))
+            ->latest('id')
+            ->first();
+
+        if ($latest?->status !== 'rejected') {
+            return null;
+        }
+
+        return ApprovalAction::with('user')
+            ->where('request_id', $latest->id)
+            ->where('action', 'reject')
+            ->latest('created_at')
+            ->first();
+    }
+
     public function hasPendingCreationApproval(): bool
     {
         $own = $this->approvalRequests()

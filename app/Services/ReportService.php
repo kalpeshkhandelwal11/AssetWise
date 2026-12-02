@@ -114,6 +114,7 @@ class ReportService
         ]);
 
         $this->scopeByMovementCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByMovementLocation($query, $this->intOrNull($filters, 'location_id'));
         $this->applyMovementCommonFilters($query, $filters);
 
         return $query->latest('id');
@@ -137,6 +138,8 @@ class ReportService
             $query->where('to_company_id', $filters['to_company_id']);
         }
 
+        $this->scopeByMovementLocation($query, $this->intOrNull($filters, 'location_id'));
+
         if (! empty($filters['search'])) {
             $s = $filters['search'];
             $query->whereHas('asset', fn ($q) => $q
@@ -156,6 +159,7 @@ class ReportService
         ]);
 
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByAssetLocation($query, $this->intOrNull($filters, 'location_id'));
         $query->whereHas('asset'); // a deleted asset's coverage is not reported (no asset to link)
 
         if (! empty($filters['disposal_type_id'])) {
@@ -185,6 +189,7 @@ class ReportService
         ]);
 
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByAssetLocation($query, $this->intOrNull($filters, 'location_id'));
 
         foreach (['maintenance_type_id', 'status'] as $filter) {
             if (! empty($filters[$filter])) {
@@ -249,6 +254,7 @@ class ReportService
     private function applyCoverageFilters(Builder $query, array $filters, string $providerColumn): void
     {
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByAssetLocation($query, $this->intOrNull($filters, 'location_id'));
 
         if (! empty($filters['search'])) {
             $s = $filters['search'];
@@ -298,7 +304,7 @@ class ReportService
         $this->scopeByCompany($query, $this->intOrNull($filters, 'company_id'));
         $this->excludeExternalOwners($query, $filters);
 
-        foreach (['category_id', 'status_id'] as $filter) {
+        foreach (['category_id', 'status_id', 'location_id'] as $filter) {
             if (! empty($filters[$filter])) {
                 $query->where($filter, $filters[$filter]);
             }
@@ -336,6 +342,7 @@ class ReportService
 
         $raw = Asset::query()
             ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
+            ->when($this->intOrNull($filters, 'location_id'), fn ($q, $locationId) => $q->where('location_id', $locationId))
             ->selectRaw('company_id, status_id, count(*) as total')
             ->groupBy('company_id', 'status_id')
             ->with('status')
@@ -372,6 +379,7 @@ class ReportService
         ]);
 
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByAssetLocation($query, $this->intOrNull($filters, 'location_id'));
 
         foreach (['category_id', 'department_id'] as $filter) {
             if (! empty($filters[$filter])) {
@@ -400,6 +408,7 @@ class ReportService
         ]);
 
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+        $this->scopeByAssetLocation($query, $this->intOrNull($filters, 'location_id'));
 
         if (! empty($filters['status'])) {
             $query->where(fn ($q) => $q
@@ -423,6 +432,12 @@ class ReportService
         ]);
 
         $this->scopeByRelatedAssetCompany($query, $this->intOrNull($filters, 'company_id'));
+
+        // Audit items carry the location the asset was expected at when the campaign was
+        // activated (the location an auditor walks), so filter on that.
+        if ($locationId = $this->intOrNull($filters, 'location_id')) {
+            $query->where('expected_location_id', $locationId);
+        }
 
         if (! empty($filters['campaign_id'])) {
             $query->where('campaign_id', $filters['campaign_id']);
@@ -480,6 +495,24 @@ class ReportService
 
         if (! empty($filters['date_to'])) {
             $query->whereDate($column, '<=', $filters['date_to']);
+        }
+    }
+
+    /** Rows whose asset currently sits at the location (asset-dependent reports). */
+    private function scopeByAssetLocation(Builder $query, ?int $locationId): void
+    {
+        if ($locationId) {
+            $query->whereHas('asset', fn ($q) => $q->where('location_id', $locationId));
+        }
+    }
+
+    /** Movements leaving OR arriving at the location: both ends of a move belong to it. */
+    private function scopeByMovementLocation(Builder $query, ?int $locationId): void
+    {
+        if ($locationId) {
+            $query->where(fn ($q) => $q
+                ->where('from_location_id', $locationId)
+                ->orWhere('to_location_id', $locationId));
         }
     }
 

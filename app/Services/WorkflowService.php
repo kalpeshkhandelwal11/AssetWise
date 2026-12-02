@@ -11,6 +11,7 @@ use App\Models\ApprovalRequest;
 use App\Models\ApprovalStep;
 use App\Models\ApprovalWorkflow;
 use App\Models\Role;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
@@ -109,9 +110,12 @@ class WorkflowService
                 'created_at' => now(),
             ]);
 
-            $request->update($nextStep
-                ? ['current_step' => $nextStep->level, 'current_step_started_at' => now()]
-                : ['status' => 'approved']);
+            // A new step gets its own 24h reminder (the reminder is the only alert when
+            // instant approval alerts are switched off).
+            // (forceFill: the reminder columns are not mass-assignable, as in remind()).
+            $request->forceFill($nextStep
+                ? ['current_step' => $nextStep->level, 'current_step_started_at' => now(), 'reminder_sent_at' => null, 'reminder_sent_step' => null]
+                : ['status' => 'approved'])->save();
         });
 
         $request->refresh()->load(['workflow.steps', 'approvable', 'submittedBy']);
@@ -122,7 +126,7 @@ class WorkflowService
             return $request;
         }
 
-        if ($request->submittedBy) {
+        if ($request->submittedBy && self::outcomeNoticesEnabled()) {
             $this->notifications->send($request->submittedBy, 'approval.approved', $this->payload($request));
         }
 
@@ -162,7 +166,7 @@ class WorkflowService
 
         $request->refresh()->load(['workflow.steps', 'approvable', 'submittedBy']);
 
-        if ($request->submittedBy) {
+        if ($request->submittedBy && self::outcomeNoticesEnabled()) {
             $this->notifications->send($request->submittedBy, 'approval.rejected', $this->payload($request) + [
                 'reason' => $comment,
             ]);
@@ -299,7 +303,7 @@ class WorkflowService
         // Only when the submitter is the sole eligible approver of the step may they act, so a
         // small install (one admin holding every role) can never deadlock.
         if ((int) $request->submitted_by === (int) $user->id
-            && $this->approversForStep($step)->contains(fn (User $u) => (int) $u->id !== (int) $user->id)) {
+            && $this->approversForStep($step, $request)->contains(fn (User $u) => (int) $u->id !== (int) $user->id)) {
             return false;
         }
 
@@ -346,7 +350,7 @@ class WorkflowService
             return new Collection();
         }
 
-        $users = $this->approversForStep($step);
+        $users = $this->approversForStep($step, $request);
 
         if ($this->hasEscalated($request)) {
             $users = $users->merge($this->escalationTargets($request));
@@ -406,20 +410,54 @@ class WorkflowService
             : (int) $step->approver_user_id === (int) $user->id;
     }
 
-    /** @return Collection<int, User> */
-    private function approversForStep(ApprovalStep $step): Collection
+    /**
+     * Active users who match the step. With a request, narrowed to those who can see it under
+     * company / location isolation: an approver outside the asset's company or toll plaza
+     * can neither open nor act on it, so they are not notified, reminded or escalated to,
+     * and do not count as "someone else could approve" in canAct().
+     *
+     * @return Collection<int, User>
+     */
+    private function approversForStep(ApprovalStep $step, ?ApprovalRequest $request = null): Collection
     {
         if ($step->approver_type === 'user') {
             $user = $step->approverUser()->where('is_active', true)->first();
-
-            return new Collection($user ? [$user] : []);
-        }
-
-        if (! $step->approver_role || ! Role::where('name', $step->approver_role)->where('guard_name', 'web')->exists()) {
+            $users = new Collection($user ? [$user] : []);
+        } elseif (! $step->approver_role || ! Role::where('name', $step->approver_role)->where('guard_name', 'web')->exists()) {
             return new Collection();
+        } else {
+            $users = User::role($step->approver_role)->where('is_active', true)->get();
         }
 
-        return User::role($step->approver_role)->where('is_active', true)->get();
+        return $request ? $this->visibleTo($users, $request) : $users;
+    }
+
+    /**
+     * Only the users who can see the request's subject. Re-queries the approvable with each
+     * user's visibility applied (never the cached relation, which was loaded for the session
+     * user). Unrestricted users skip the query.
+     *
+     * @param  Collection<int, User>  $users
+     * @return Collection<int, User>
+     */
+    private function visibleTo(Collection $users, ApprovalRequest $request): Collection
+    {
+        $class = \Illuminate\Database\Eloquent\Relations\Relation::getMorphedModel($request->approvable_type) ?? $request->approvable_type;
+
+        if (! $request->approvable_id || ! class_exists($class)) {
+            return $users;
+        }
+
+        return $users->filter(function (User $user) use ($class, $request) {
+            if ($user->visibleCompanyIds() === null && $user->visibleLocationIds() === null) {
+                return true;
+            }
+
+            return \App\Support\CompanyVisibility::actingAs($user, fn () => $class::query()
+                ->when(method_exists($class, 'bootSoftDeletes'), fn ($q) => $q->withTrashed())
+                ->whereKey($request->approvable_id)
+                ->exists());
+        })->values();
     }
 
     /** @return Collection<int, User> */
@@ -428,14 +466,34 @@ class WorkflowService
         $escalationStep = $request->nextStepAfter($request->current_step);
 
         return $escalationStep
-            ? $this->approversForStep($escalationStep)
-            : User::permission('workflow.manage')->where('is_active', true)->get();
+            ? $this->approversForStep($escalationStep, $request)
+            : $this->visibleTo(User::permission('workflow.manage')->where('is_active', true)->get(), $request);
+    }
+
+    /**
+     * Admin setting (/admin/settings/approval-notifications): "immediate" (default) alerts
+     * approvers on submit, on each step and on escalation; "reminder_only" sends nothing
+     * until the one-time 24h reminder (approvals:remind) for the step.
+     */
+    public static function instantAlertsEnabled(): bool
+    {
+        return Setting::get('approval_alert_mode', 'immediate') !== 'reminder_only';
+    }
+
+    /** Admin setting: tell the requester when their request is approved / rejected. */
+    public static function outcomeNoticesEnabled(): bool
+    {
+        return Setting::get('approval_outcome_notices', '1') === '1';
     }
 
     private function notifyStepApprovers(ApprovalRequest $request, ApprovalStep $step, string $type): void
     {
+        if (! self::instantAlertsEnabled()) {
+            return;
+        }
+
         $this->notifications->sendMany(
-            $this->approversForStep($step),
+            $this->approversForStep($step, $request),
             $type,
             $this->payload($request) + ['step_level' => $step->level],
         );
@@ -443,6 +501,10 @@ class WorkflowService
 
     private function notifyEscalationTargets(ApprovalRequest $request): void
     {
+        if (! self::instantAlertsEnabled()) {
+            return;
+        }
+
         $this->notifications->sendMany(
             $this->escalationTargets($request),
             'approval.escalated',

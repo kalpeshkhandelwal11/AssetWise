@@ -4,15 +4,18 @@
     <div class="flex items-center justify-between mb-6">
         <div>
             <h1 class="text-xl font-bold text-gray-900 dark:text-gray-100">Employees</h1>
-            <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">People who hold or are assigned assets — need not be system users</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">People who hold or are assigned assets. New employees are added from the User screen.</p>
         </div>
-        <a href="{{ route('admin.employees.create') }}"
+        @can('users.create')
+        {{-- Employees are created from the User screen (tick "This user is also an employee"). --}}
+        <a href="{{ route('admin.users.create') }}"
            class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
             </svg>
-            Add Employee
+            Add via New User
         </a>
+        @endcan
     </div>
 
     {{-- Filters --}}

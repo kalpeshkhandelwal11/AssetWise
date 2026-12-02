@@ -116,6 +116,7 @@ class AssetController extends Controller
             'statuses'   => AssetStatus::orderBy('name')->get(),
             'types'      => AssetType::orderBy('name')->get(),
             'categories' => AssetCategory::orderBy('name')->get(),
+            'locations'  => Location::visible()->orderBy('name')->get(),
             'sort'       => array_key_exists($sort, $sortMap) ? $sort : 'updated',
             'perPage'    => $perPage,
         ]);
@@ -514,6 +515,7 @@ class AssetController extends Controller
     public function destroy(Asset $asset): RedirectResponse
     {
         $this->authorize('delete', $asset);
+        $wasDraft = $asset->isDraft();
 
         try {
             $this->assets->delete($asset);
@@ -521,7 +523,9 @@ class AssetController extends Controller
             return back()->with('error', collect($e->errors())->flatten()->first());
         }
 
-        return redirect()->route('assets.index')->with('success', 'Asset deleted.');
+        return redirect()->route('assets.index')->with('success', $wasDraft
+            ? 'Draft discarded. It can be restored from Show deleted.'
+            : 'Asset deleted.');
     }
 
     /** Bulk: soft-delete every selected asset (restorable from the deleted view). */
@@ -626,6 +630,7 @@ class AssetController extends Controller
         // Company isolation: a restricted user may only file assets under their own companies.
         $visibleCompanies = \App\Support\CompanyVisibility::ids();
         $companyIn = $visibleCompanies === null ? [] : [\Illuminate\Validation\Rule::in($visibleCompanies)];
+        $visibleLocations = \App\Support\CompanyVisibility::locationIds();
 
         $companyRule = match (true) {
             $companyRequired => ['required', 'exists:companies,id', ...$companyIn],
@@ -651,7 +656,10 @@ class AssetController extends Controller
             // is refused separately (assertStatusEditable).
             'status_id'        => ['required', 'exists:asset_statuses,id',
                 \Illuminate\Validation\Rule::notIn(array_values(array_diff(AssetStatus::notHandPickableIds(), [(int) $asset?->status_id])))],
-            'location_id'      => 'nullable|exists:locations,id',
+            // Location isolation: a site-restricted user files assets only at their own sites
+            // (an asset with no location would vanish from their view the moment it is saved).
+            'location_id'      => $visibleLocations === null ? 'nullable|exists:locations,id'
+                : [$asset ? 'nullable' : 'required', 'exists:locations,id', \Illuminate\Validation\Rule::in($visibleLocations)],
             'building_id'      => 'nullable|exists:buildings,id',
             'floor_id'         => 'nullable|exists:floors,id',
             'room_id'          => 'nullable|exists:rooms,id',
@@ -681,7 +689,7 @@ class AssetController extends Controller
             'categories'  => AssetCategory::where('is_active', true)->orderBy('name')->get(),
             'types'       => AssetType::where('is_active', true)->orderBy('name')->get(),
             'statuses'    => AssetStatus::where('is_active', true)->manuallySelectable($asset?->status_id)->orderBy('name')->get(),
-            'locations'   => Location::where('is_active', true)->orderBy('name')->get(),
+            'locations'   => Location::visible()->where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::where('is_active', true)->orderBy('name')->get(),
             'branches'    => Branch::where('is_active', true)->orderBy('name')->get(),
             'custodians'  => Employee::visible()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'department_id', 'branch_id']),

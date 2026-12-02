@@ -37,44 +37,27 @@ class EmployeeTest extends TestCase
              ->assertSee('Ravi Kumar');
     }
 
-    public function test_create_and_edit_forms_render(): void
+    public function test_edit_form_renders_and_the_add_screen_is_gone(): void
     {
-        $this->actingAs($this->admin())
-             ->get(route('admin.employees.create'))
-             ->assertOk()
-             ->assertSee('New Employee');
-
         $employee = Employee::factory()->create();
         $this->actingAs($this->admin())
              ->get(route('admin.employees.edit', $employee))
              ->assertOk()
              ->assertSee('Edit Employee');
+
+        // Employees are added from the User screen now.
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('admin.employees.create'));
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('admin.employees.store'));
+        $this->assertNotSame(200, $this->actingAs($this->admin())->get('/admin/employees/create')->status());
     }
 
-    public function test_store_creates_employee_without_a_user(): void
-    {
-        $this->actingAs($this->admin())
-             ->post(route('admin.employees.store'), [
-                 'name'          => 'Anita Sharma',
-                 'employee_code' => 'EMP-99',
-             ])
-             ->assertRedirect(route('admin.employees.index'))
-             ->assertSessionHas('success');
-
-        $this->assertDatabaseHas('employees', [
-            'employee_code' => 'EMP-99',
-            'name'          => 'Anita Sharma',
-            'user_id'       => null,
-            'is_active'     => true,
-        ]);
-    }
-
-    public function test_store_requires_unique_employee_code(): void
+    public function test_update_requires_unique_employee_code(): void
     {
         Employee::factory()->create(['employee_code' => 'DUP']);
+        $employee = Employee::factory()->create();
 
         $this->actingAs($this->admin())
-             ->post(route('admin.employees.store'), ['name' => 'X', 'employee_code' => 'DUP'])
+             ->put(route('admin.employees.update', $employee), ['name' => 'X', 'employee_code' => 'DUP'])
              ->assertSessionHasErrors('employee_code');
     }
 
@@ -82,9 +65,10 @@ class EmployeeTest extends TestCase
     {
         $user = $this->createUserWithRole('Department User');
         Employee::factory()->create(['user_id' => $user->id]);
+        $employee = Employee::factory()->create();
 
         $this->actingAs($this->admin())
-             ->post(route('admin.employees.store'), [
+             ->put(route('admin.employees.update', $employee), [
                  'name'          => 'Dup Link',
                  'employee_code' => 'EMP-LINK',
                  'user_id'       => $user->id,

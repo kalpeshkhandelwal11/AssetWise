@@ -19,18 +19,16 @@ trait ScopedByAssetCompany
     public static function bootScopedByAssetCompany(): void
     {
         static::addGlobalScope('company_visibility', function (Builder $builder) {
-            $ids = CompanyVisibility::ids();
-
-            if ($ids === null) {
+            if (! CompanyVisibility::isRestricted()) {
                 return;
             }
 
-            (new static)->companyVisibilityConstraint($builder, $ids);
+            (new static)->companyVisibilityConstraint($builder, CompanyVisibility::ids());
         });
     }
 
-    /** @param int[] $ids */
-    protected function companyVisibilityConstraint(Builder $builder, array $ids): void
+    /** @param int[]|null $ids company ids (null = company-unrestricted, location-restricted) */
+    protected function companyVisibilityConstraint(Builder $builder, ?array $ids): void
     {
         $builder->whereHas('asset', fn (Builder $q) => $q->withTrashed());
     }

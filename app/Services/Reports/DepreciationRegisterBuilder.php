@@ -46,6 +46,9 @@ class DepreciationRegisterBuilder
             if (! empty($filters['company_id'])) {
                 $q->where('company_id', $filters['company_id']);
             }
+            if (! empty($filters['location_id'])) {
+                $q->where('location_id', $filters['location_id']);
+            }
             if (! empty($filters['category_id'])) {
                 $q->where('category_id', $filters['category_id']);
             }

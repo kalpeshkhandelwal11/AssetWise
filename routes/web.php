@@ -326,6 +326,9 @@ Route::middleware(['auth', 'force.password.change'])->group(function () {
         Route::get('/settings/kits', [KitSettingController::class, 'edit'])->name('settings.kits.edit');
         Route::patch('/settings/kits', [KitSettingController::class, 'update'])->name('settings.kits.update');
 
+        Route::get('/settings/approval-notifications', [\App\Http\Controllers\Admin\ApprovalNotificationSettingController::class, 'edit'])->name('settings.approval-notifications.edit');
+        Route::patch('/settings/approval-notifications', [\App\Http\Controllers\Admin\ApprovalNotificationSettingController::class, 'update'])->name('settings.approval-notifications.update');
+
         Route::get('/settings/asset-naming', [AssetNamingSettingController::class, 'edit'])->name('settings.asset-naming.edit');
         Route::patch('/settings/asset-naming', [AssetNamingSettingController::class, 'update'])->name('settings.asset-naming.update');
 
@@ -334,7 +337,8 @@ Route::middleware(['auth', 'force.password.change'])->group(function () {
         Route::patch('companies/{company}/toggle', [CompanyController::class, 'toggleActive'])->name('companies.toggle');
 
         // Employees — the canonical custodian/assignee master (people who need not be users)
-        Route::resource('employees', EmployeeController::class)->except(['show']);
+        // No create/store: employees are added from the User screen ("also an employee").
+        Route::resource('employees', EmployeeController::class)->except(['show', 'create', 'store']);
         Route::patch('employees/{employee}/toggle', [EmployeeController::class, 'toggleActive'])->name('employees.toggle');
         Route::get('employees/{employee}/clearance', [EmployeeController::class, 'clearance'])->name('employees.clearance');
         Route::post('employees/{employee}/clearance/return', [EmployeeController::class, 'clearanceReturn'])->name('employees.clearance.return');

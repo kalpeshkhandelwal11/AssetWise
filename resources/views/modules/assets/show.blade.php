@@ -12,25 +12,54 @@
 
     <div x-data="{ tab: 'summary', lightbox: null }">
         @if($asset->isDraft())
-            <div class="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 flex items-center justify-between gap-3">
-                <p class="text-sm text-amber-800 dark:text-amber-300">
-                    This asset is a <strong>draft</strong>.
-                    @if($asset->hasPendingCreationApproval())
-                        It is pending creation approval.
+            @php
+                $pendingCreation = $asset->hasPendingCreationApproval();
+                $rejection = $pendingCreation ? null : $asset->latestCreationRejection();
+            @endphp
+            <div class="mb-4 rounded-lg border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3
+                        {{ $rejection ? 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20' : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20' }}">
+                <div class="text-sm {{ $rejection ? 'text-red-800 dark:text-red-300' : 'text-amber-800 dark:text-amber-300' }}">
+                    @if($rejection)
+                        <p>
+                            This draft was <strong>rejected</strong>
+                            by {{ $rejection->user?->name ?? 'an approver' }}
+                            on {{ $rejection->created_at?->format('d M Y, H:i') }}.
+                        </p>
+                        <p class="mt-1 italic">&ldquo;{{ $rejection->comment }}&rdquo;</p>
+                        <p class="mt-1 text-xs">Edit it and resubmit, or discard the draft.</p>
                     @else
-                        It has not been approved yet — edit if needed and resubmit.
+                        <p>
+                            This asset is a <strong>draft</strong>.
+                            @if($pendingCreation)
+                                It is pending creation approval.
+                            @else
+                                It has not been approved yet — edit if needed and resubmit.
+                            @endif
+                        </p>
                     @endif
-                </p>
-                @can('assets.edit')
-                    @unless($asset->hasPendingCreationApproval())
-                        <form method="POST" action="{{ route('assets.submit-approval', $asset) }}" class="flex-shrink-0">
-                            @csrf
-                            <button type="submit" class="px-3 py-1.5 text-xs font-medium bg-amber-600 text-white rounded-lg hover:bg-amber-700">
-                                Submit for approval
-                            </button>
-                        </form>
-                    @endunless
-                @endcan
+                </div>
+                @unless($pendingCreation)
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        @can('assets.edit')
+                            <form method="POST" action="{{ route('assets.submit-approval', $asset) }}">
+                                @csrf
+                                <button type="submit" class="px-3 py-1.5 text-xs font-medium bg-amber-600 text-white rounded-lg hover:bg-amber-700">
+                                    {{ $rejection ? 'Resubmit for approval' : 'Submit for approval' }}
+                                </button>
+                            </form>
+                        @endcan
+                        @can('delete', $asset)
+                            <form method="POST" action="{{ route('assets.destroy', $asset) }}"
+                                  onsubmit="return confirm('Discard this draft? It can be restored later from Show deleted on the assets list.')">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="px-3 py-1.5 text-xs font-medium border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40">
+                                    Discard draft
+                                </button>
+                            </form>
+                        @endcan
+                    </div>
+                @endunless
             </div>
         @endif
         @if($asset->isExternallyOwned())

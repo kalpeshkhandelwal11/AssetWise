@@ -37,25 +37,6 @@ class EmployeeController extends Controller
         return view('admin.employees.index', compact('employees'));
     }
 
-    public function create(): View
-    {
-        $this->authorize('employees.manage');
-
-        return view('admin.employees.form', $this->formData(new Employee()));
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        $this->authorize('employees.manage');
-
-        $data = $request->validate($this->rules());
-        $data['is_active'] = $request->boolean('is_active', true);
-        Employee::create($data);
-
-        return redirect()->route('admin.employees.index')
-            ->with('success', 'Employee created successfully.');
-    }
-
     public function edit(Employee $employee): View
     {
         $this->authorize('employees.manage');

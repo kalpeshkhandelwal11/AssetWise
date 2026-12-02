@@ -14,7 +14,7 @@
         </div>
 
         <form method="POST"
-              action="{{ $employee->exists ? route('admin.employees.update', $employee) : route('admin.employees.store') }}"
+              action="{{ route('admin.employees.update', $employee) }}"
               class="space-y-5 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-6">
             @csrf
             @if($employee->exists) @method('PUT') @endif

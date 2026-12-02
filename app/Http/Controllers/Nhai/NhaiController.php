@@ -42,10 +42,12 @@ class NhaiController extends Controller
             'managers'   => $tab === 'plazas' ? \App\Models\Employee::where('is_active', true)->orderBy('name')->get(['id', 'name', 'employee_code', 'user_id']) : collect(),
             'assets'     => $tab === 'assets' ? $this->assetQuery($request)->with(['location', 'category', 'status', 'custodian', 'room'])->orderBy('name')->paginate(50)->withQueryString() : null,
             'takeovers'  => $tab === 'takeovers' ? PlazaTakeover::with(['location', 'company', 'fromCompany'])->withCount('lines')
-                ->when($visible !== null, fn ($q) => $q->whereIn('company_id', $visible))->latest('id')->paginate(25) : null,
+                ->when($visible !== null, fn ($q) => $q->whereIn('company_id', $visible))
+                ->when(CompanyVisibility::locationIds() !== null, fn ($q) => $q->whereIn('location_id', CompanyVisibility::locationIds()))->latest('id')->paginate(25) : null,
             'handovers'  => $tab === 'handovers' ? PlazaHandover::with(['location', 'company'])->withCount('lines')
-                ->when($visible !== null, fn ($q) => $q->whereIn('company_id', $visible))->latest('id')->paginate(25) : null,
-            'plazas'     => Location::where('is_active', true)->orderByDesc('is_toll_plaza')->orderBy('name')->get(),
+                ->when($visible !== null, fn ($q) => $q->whereIn('company_id', $visible))
+                ->when(CompanyVisibility::locationIds() !== null, fn ($q) => $q->whereIn('location_id', CompanyVisibility::locationIds()))->latest('id')->paginate(25) : null,
+            'plazas'     => Location::visible()->where('is_active', true)->orderByDesc('is_toll_plaza')->orderBy('name')->get(),
             'categories' => AssetCategory::orderBy('name')->get(),
             'statuses'   => AssetStatus::orderBy('name')->get(),
             'filters'    => $request->only(['location_id', 'category_id', 'status_id', 'condition', 'search']),
@@ -96,7 +98,7 @@ class NhaiController extends Controller
      */
     private function plazaDashboard(Request $request, ?array $visible): array
     {
-        $plazas = Location::query()
+        $plazas = Location::query()->visible()
             ->where('is_active', true)->where('is_nhai_plaza', true)
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($w) => $w
                 ->where('name', 'like', '%'.$request->input('search').'%')
@@ -130,7 +132,8 @@ class NhaiController extends Controller
             $byCategory->flatten()->pluck('category_id')->merge($oursByCategory->flatten()->pluck('category_id'))->unique()
         )->pluck('name', 'id');
 
-        $scopeCompany = fn ($q) => $q->when($visible !== null, fn ($w) => $w->whereIn('company_id', $visible));
+        $scopeCompany = fn ($q) => $q->when($visible !== null, fn ($w) => $w->whereIn('company_id', $visible))
+            ->when(CompanyVisibility::locationIds() !== null, fn ($w) => $w->whereIn('location_id', CompanyVisibility::locationIds()));
         $latestTakeover = PlazaTakeover::whereIn('location_id', $ids)->tap($scopeCompany)->latest('id')->get()->unique('location_id')->keyBy('location_id');
         $latestHandover = PlazaHandover::whereIn('location_id', $ids)->tap($scopeCompany)->latest('id')->get()->unique('location_id')->keyBy('location_id');
 

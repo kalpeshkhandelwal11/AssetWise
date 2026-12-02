@@ -45,6 +45,13 @@ class UserFactory extends Factory
             ->afterCreating(fn ($user) => $user->companies()->sync((array) $companyIds));
     }
 
+    /** A user who only sees assets at the given locations (toll plazas / sites). */
+    public function restrictedToLocations(array|int $locationIds): static
+    {
+        return $this->state(['all_locations' => false])
+            ->afterCreating(fn ($user) => $user->locations()->sync((array) $locationIds));
+    }
+
     public function unverified(): static
     {
         return $this->state(fn (array $attributes) => [

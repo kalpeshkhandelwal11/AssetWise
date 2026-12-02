@@ -20,6 +20,21 @@ class Location extends Model
         return ['is_active' => 'boolean', 'is_toll_plaza' => 'boolean', 'is_nhai_plaza' => 'boolean'];
     }
 
+    /** Locations the current actor may see (all when unrestricted) — use for pickers and filters. */
+    public function scopeVisible(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $ids = \App\Support\CompanyVisibility::locationIds();
+
+        if ($ids !== null) {
+            $query->whereIn($this->getTable().'.id', $ids);
+        }
+    }
+
+    public function users(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
     public function buildings(): HasMany
     {
         return $this->hasMany(Building::class);

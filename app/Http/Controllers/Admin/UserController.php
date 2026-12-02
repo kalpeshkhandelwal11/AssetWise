@@ -9,6 +9,8 @@ use App\Models\Company;
 use App\Support\CompanyVisibility;
 use App\Models\Department;
 use App\Models\Designation;
+use App\Models\Employee;
+use App\Models\Location;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -79,10 +81,19 @@ class UserController extends Controller
 
         [$allCompanies, $companyIds] = $this->companyAccess($request, null);
         $data['all_companies'] = $allCompanies;
+        [$allLocations, $locationIds] = $this->locationAccess($request, null);
+        $data['all_locations'] = $allLocations;
+        $employeeData = $this->employeeData($request, null);
 
-        $user = User::create($data);
-        $user->syncRoles($roles);
-        $user->companies()->sync($companyIds);
+        $user = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $roles, $companyIds, $locationIds, $employeeData) {
+            $user = User::create($data);
+            $user->syncRoles($roles);
+            $user->companies()->sync($companyIds);
+            $user->locations()->sync($locationIds);
+            $this->syncEmployee($user, $employeeData);
+
+            return $user;
+        });
 
         activity('user')
             ->causedBy($request->user())
@@ -157,12 +168,23 @@ class UserController extends Controller
 
         [$allCompanies, $companyIds] = $this->companyAccess($request, $user);
         $data['all_companies'] = $allCompanies;
+        [$allLocations, $locationIds] = $this->locationAccess($request, $user);
+        $data['all_locations'] = $allLocations;
+        $employeeData = $this->employeeData($request, $user);
 
-        $user->update($data);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, $data, $companyIds, $locationIds, $employeeData) {
+            $user->update($data);
 
-        if ($companyIds !== null) {
-            $user->companies()->sync($companyIds);
-        }
+            if ($companyIds !== null) {
+                $user->companies()->sync($companyIds);
+            }
+
+            if ($locationIds !== null) {
+                $user->locations()->sync($locationIds);
+            }
+
+            $this->syncEmployee($user, $employeeData);
+        });
 
         if ($rolesChanged) {
             $user->syncRoles($roles);
@@ -317,9 +339,119 @@ class UserController extends Controller
         return [false, array_map('intval', $request->input('companies', []))];
     }
 
+    /**
+     * Location access from the form's `location_access` (all|selected) + `locations[]` —
+     * same contract as companyAccess(). A location-restricted admin may only grant their own
+     * locations and can never grant "all locations".
+     *
+     * @return array{0: bool, 1: int[]|null}
+     */
+    private function locationAccess(Request $request, ?User $user): array
+    {
+        if (! $request->has('location_access')) {
+            return [$user?->all_locations ?? true, $user ? null : []];
+        }
+
+        $visible = CompanyVisibility::locationIds();
+
+        $request->validate([
+            'location_access' => ['required', Rule::in(['all', 'selected'])],
+            'locations'       => ['required_if:location_access,selected', 'array'],
+            'locations.*'     => array_values(array_filter(['integer', Rule::exists('locations', 'id'),
+                $visible === null ? null : Rule::in($visible)])),
+        ], [
+            'locations.required_if' => 'Pick at least one location, or give access to all locations.',
+            'locations.*.in'        => 'You can only grant access to locations you can see yourself.',
+        ]);
+
+        if ($request->input('location_access') === 'all') {
+            if ($visible !== null) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'location_access' => 'Only an administrator with access to all locations can grant it.',
+                ]);
+            }
+
+            return [true, []];
+        }
+
+        return [false, array_map('intval', $request->input('locations', []))];
+    }
+
+    /**
+     * Validated employee-record fields when "This user is also an employee" is ticked (or the
+     * user is already linked), else null. Employee ID, employer company and phone are mandatory.
+     * An Employee ID that belongs to an existing employee without a login links that employee.
+     */
+    private function employeeData(Request $request, ?User $user): ?array
+    {
+        $current = $user?->employee;
+
+        if (! $request->boolean('is_employee') && ! $current) {
+            return null;
+        }
+
+        // A linked user saved without the employee fields (API / older client): leave the record alone.
+        if ($current && ! $request->has('employee_code')) {
+            return null;
+        }
+
+        // The employee this user will end up linked to: their own, or an unlinked one with this code.
+        $target = $current ?? Employee::whereNull('user_id')->where('employee_code', $request->input('employee_code'))->first();
+        $visible = CompanyVisibility::ids();
+
+        $data = $request->validate([
+            'employee_code'       => ['required', 'string', 'max:50', Rule::unique('employees', 'employee_code')->ignore($target?->id)],
+            'employee_company_id' => array_values(array_filter(['required', 'exists:companies,id', $visible === null ? null : Rule::in($visible)])),
+            'employee_phone'      => 'required|string|max:50',
+            'date_of_joining'     => 'nullable|date',
+        ], [
+            'employee_code.required'       => 'Employee ID is required for an employee.',
+            'employee_code.unique'         => 'This Employee ID already belongs to another user\'s employee record.',
+            'employee_company_id.required' => 'Pick the employer company.',
+            'employee_phone.required'      => 'Phone is required for an employee.',
+        ]);
+
+        return ['target' => $target, 'fields' => [
+            'employee_code'   => $data['employee_code'],
+            'company_id'      => (int) $data['employee_company_id'],
+            'phone'           => $data['employee_phone'],
+            'date_of_joining' => $data['date_of_joining'] ?? null,
+        ]];
+    }
+
+    /** Create, link or update the user's employee record, mirroring the user's identity fields. */
+    private function syncEmployee(User $user, ?array $employeeData): void
+    {
+        if ($employeeData === null) {
+            return;
+        }
+
+        $fields = $employeeData['fields'] + [
+            'name'           => $user->name,
+            'email'          => $user->email,
+            'department_id'  => $user->department_id,
+            'branch_id'      => $user->branch_id,
+            'designation_id' => $user->designation_id,
+            'user_id'        => $user->id,
+        ];
+
+        $employee = $employeeData['target'];
+
+        if ($employee) {
+            $employee->update($fields);
+        } else {
+            Employee::create($fields + ['is_active' => true]);
+        }
+
+        $user->unsetRelation('employee');
+    }
+
     private function formData(User $user): array
     {
         return [
+            'locations'    => Location::visible()->where('is_active', true)->orderByDesc('is_toll_plaza')->orderBy('name')->get(),
+            'userLocationIds' => $user->exists ? $user->locations()->pluck('locations.id')->all() : [],
+            'employee'     => $user->exists ? $user->employee : null,
             'companies'    => Company::visible()->where('is_active', true)->orderBy('name')->get(),
             'userCompanyIds' => $user->exists ? $user->companies()->pluck('companies.id')->all() : [],
             'user'         => $user,

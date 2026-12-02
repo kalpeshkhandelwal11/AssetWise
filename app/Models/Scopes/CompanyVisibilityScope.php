@@ -18,16 +18,21 @@ class CompanyVisibilityScope implements Scope
 {
     public function apply(Builder $builder, Model $model): void
     {
+        $table = $model->getTable();
         $ids = CompanyVisibility::ids();
 
-        if ($ids === null) {
-            return;
+        if ($ids !== null) {
+            $builder->where(fn (Builder $q) => $q
+                ->whereIn("$table.company_id", $ids)
+                ->orWhereIn("$table.operating_company_id", $ids));
         }
 
-        $table = $model->getTable();
+        // Location isolation (toll plaza / site): only assets sitting at one of the user's
+        // locations. An asset with no location is outside every site, so it is hidden too.
+        $locationIds = CompanyVisibility::locationIds();
 
-        $builder->where(fn (Builder $q) => $q
-            ->whereIn("$table.company_id", $ids)
-            ->orWhereIn("$table.operating_company_id", $ids));
+        if ($locationIds !== null) {
+            $builder->whereIn("$table.location_id", $locationIds);
+        }
     }
 }

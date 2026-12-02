@@ -9,6 +9,7 @@ use App\Models\AssetStatus;
 use App\Models\AuditCampaign;
 use App\Models\Company;
 use App\Models\DisposalType;
+use App\Models\Location;
 use App\Models\ExportLog;
 use App\Models\MaintenanceType;
 use App\Models\MovementType;
@@ -31,17 +32,17 @@ class ReportController extends Controller
     /** Filters accepted per report type — whitelisted from the request, same shape ReportService expects. */
     private const FILTER_KEYS = [
         'asset_register'        => ['company_id', 'category_id', 'asset_type_id', 'status_id', 'location_id', 'department_id', 'branch_id', 'search', 'include_external'],
-        'movement'               => ['company_id', 'movement_type_id', 'status', 'receipt_status', 'date_from', 'date_to', 'search'],
-        'intercompany_transfer'  => ['from_company_id', 'to_company_id', 'date_from', 'date_to', 'search'],
-        'disposal'               => ['company_id', 'disposal_type_id', 'status', 'date_from', 'date_to', 'search'],
-        'maintenance'            => ['company_id', 'maintenance_type_id', 'status', 'is_capitalized', 'date_from', 'date_to', 'search'],
-        'amc_warranty'           => ['company_id', 'kind', 'expiry_status', 'date_from', 'date_to', 'search'],
-        'aging'                  => ['company_id', 'category_id', 'status_id', 'include_external'],
-        'utilization'            => ['company_id', 'include_external'],
-        'audit_compliance'       => ['company_id', 'status', 'changed_by', 'date_from', 'date_to'],
-        'audit_campaign'          => ['campaign_id', 'company_id', 'status', 'search', 'date_from', 'date_to'],
-        'depreciation_schedule'  => ['company_id', 'category_id', 'department_id', 'status', 'search'],
-        'depreciation_register'  => ['fy', 'company_id', 'category_id'],
+        'movement'               => ['company_id', 'movement_type_id', 'status', 'receipt_status', 'date_from', 'date_to', 'search', 'location_id'],
+        'intercompany_transfer'  => ['from_company_id', 'to_company_id', 'date_from', 'date_to', 'search', 'location_id'],
+        'disposal'               => ['company_id', 'disposal_type_id', 'status', 'date_from', 'date_to', 'search', 'location_id'],
+        'maintenance'            => ['company_id', 'maintenance_type_id', 'status', 'is_capitalized', 'date_from', 'date_to', 'search', 'location_id'],
+        'amc_warranty'           => ['company_id', 'kind', 'expiry_status', 'date_from', 'date_to', 'search', 'location_id'],
+        'aging'                  => ['company_id', 'category_id', 'status_id', 'include_external', 'location_id'],
+        'utilization'            => ['company_id', 'include_external', 'location_id'],
+        'audit_compliance'       => ['company_id', 'status', 'changed_by', 'date_from', 'date_to', 'location_id'],
+        'audit_campaign'          => ['campaign_id', 'company_id', 'status', 'search', 'date_from', 'date_to', 'location_id'],
+        'depreciation_schedule'  => ['company_id', 'category_id', 'department_id', 'status', 'search', 'location_id'],
+        'depreciation_register'  => ['fy', 'company_id', 'category_id', 'location_id'],
     ];
 
     public function __construct(
@@ -122,6 +123,7 @@ class ReportController extends Controller
         return [
             'companies'     => Company::visible()->orderBy('name')->get(),
             'categories'    => AssetCategory::orderBy('name')->get(),
+            'locations'     => Location::visible()->orderBy('name')->get(),
             'statuses'      => AssetStatus::orderBy('name')->get(),
             'movementTypes' => MovementType::where('is_active', true)->orderBy('name')->get(),
             'disposalTypes' => DisposalType::where('is_active', true)->orderBy('name')->get(),
